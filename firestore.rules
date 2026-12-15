@@ -1,0 +1,259 @@
+rules_version = '2';
+
+/**
+ * Reglas de seguridad de Imagina Cafetería.
+ *
+ * Roles definitivos:
+ * - ADMIN: panel de comandas, cambios de estado, productos, ajustes y reportes.
+ * - EMPLEADO: toma y envío de pedidos desde el iPhone; también puede consultar
+ *   el historial.
+ *
+ * Principios:
+ * - Todo dato privado exige sesión y un perfil activo en /users/{uid}.
+ * - Los roles vienen de Firestore, nunca del cliente.
+ * - Un usuario no puede cambiar su propio rol ni reactivarse.
+ * - Solo EMPLEADO o ADMIN crean comandas; ADMIN (respaldo) también puede.
+ * - Solo ADMIN cambia estados, productos, ajustes y perfiles.
+ * - Las comandas nacen en PENDING y luego solo cambia status/updatedAt.
+ * - Los precios y nombres históricos de una comanda son inmutables.
+ *
+ * Despliegue: firebase deploy --only firestore:rules
+ */
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function currentUserPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function hasProfile() {
+      return isSignedIn() && exists(currentUserPath());
+    }
+
+    function currentUser() {
+      return get(currentUserPath()).data;
+    }
+
+    function isActiveUser() {
+      return hasProfile() && currentUser().active == true;
+    }
+
+    function currentRole() {
+      return currentUser().role;
+    }
+
+    function isAdmin() {
+      return isActiveUser() && currentRole() == 'ADMIN';
+    }
+
+    function isEmpleado() {
+      return isActiveUser() && currentRole() == 'EMPLEADO';
+    }
+
+    // Quienes pueden crear comandas y usar el contador correlativo.
+    // ADMIN se mantiene como respaldo para tomar pedidos si se requiere.
+    function canCreateOrders() {
+      return isEmpleado() || isAdmin();
+    }
+
+    function isValidRole(value) {
+      return value in ['EMPLEADO', 'ADMIN'];
+    }
+
+    function isValidOrderStatus(value) {
+      return value in ['PENDING', 'PREPARING', 'READY', 'DELIVERED'];
+    }
+
+    // ------------------------------------------------------------------
+    // Productos
+    // ------------------------------------------------------------------
+
+    match /products/{productId} {
+      allow read: if isActiveUser();
+
+      allow create, update: if isAdmin()
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 100
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 300
+        && request.resource.data.price is int
+        && request.resource.data.price >= 0
+        && request.resource.data.category is string
+        && request.resource.data.category.size() > 0
+        && request.resource.data.available is bool
+        && request.resource.data.active is bool
+        && request.resource.data.allowsTemperatureSelection is bool
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // Comandas
+    // ------------------------------------------------------------------
+
+    match /orders/{orderId} {
+      allow read: if isActiveUser();
+
+      // EMPLEADO (o ADMIN como respaldo) crea comandas desde /pedidos.
+      // El número debe coincidir con el contador escrito en la misma transacción.
+      allow create: if canCreateOrders()
+        && request.resource.data.keys().hasAll([
+          'orderNumber',
+          'tableNumber',
+          'items',
+          'subtotal',
+          'total',
+          'status',
+          'createdAt',
+          'updatedAt',
+          'createdBy'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'orderNumber',
+          'tableNumber',
+          'items',
+          'subtotal',
+          'total',
+          'status',
+          'createdAt',
+          'updatedAt',
+          'createdBy'
+        ])
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.orderNumber is int
+        && request.resource.data.orderNumber > 0
+        && request.resource.data.tableNumber is int
+        && request.resource.data.tableNumber >= 1
+        && request.resource.data.tableNumber <= 8
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.items.size() <= 40
+        && request.resource.data.items[0].keys().hasAll([
+          'productId',
+          'productName',
+          'unitPrice',
+          'quantity',
+          'subtotal',
+          'temperature',
+          'notes'
+        ])
+        && request.resource.data.items[0].productId is string
+        && request.resource.data.items[0].productName is string
+        && request.resource.data.items[0].unitPrice is int
+        && request.resource.data.items[0].unitPrice >= 0
+        && request.resource.data.items[0].quantity is int
+        && request.resource.data.items[0].quantity >= 1
+        && request.resource.data.items[0].quantity <= 20
+        && request.resource.data.items[0].subtotal is int
+        && request.resource.data.items[0].subtotal >= 0
+        && request.resource.data.subtotal is int
+        && request.resource.data.total is int
+        && request.resource.data.subtotal >= 0
+        && request.resource.data.total == request.resource.data.subtotal
+        && getAfter(/databases/$(database)/documents/counters/orders).data.value
+          == request.resource.data.orderNumber;
+
+      // Solo ADMIN (panel de comandas) cambia estado y updatedAt.
+      // Ni los ítems, ni precios, ni totales son editables.
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && isValidOrderStatus(request.resource.data.status)
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Contador correlativo de comandas
+    // ------------------------------------------------------------------
+
+    match /counters/orders {
+      allow get: if canCreateOrders();
+      allow list: if false;
+
+      allow create: if canCreateOrders()
+        && request.resource.data.keys().hasOnly(['value'])
+        && request.resource.data.value == 1;
+
+      allow update: if canCreateOrders()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['value'])
+        && request.resource.data.value == resource.data.value + 1;
+
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Usuarios y roles
+    // ------------------------------------------------------------------
+
+    match /users/{uid} {
+      allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+
+      // Solo un ADMIN puede crear perfiles desde la app/consola con sus
+      // credenciales; no existe registro público. El primer administrador se
+      // crea manualmente en la consola de Firebase (omite las reglas).
+      allow create: if isAdmin()
+        && request.resource.data.uid == uid
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 80
+        && request.resource.data.email is string
+        && request.resource.data.email.size() > 0
+        && isValidRole(request.resource.data.role)
+        && request.resource.data.active is bool
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 80
+        && isValidRole(request.resource.data.role)
+        && request.resource.data.active is bool
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name',
+          'role',
+          'active',
+          'updatedAt'
+        ])
+        // Un administrador no puede quitarse a sí mismo el rol ni desactivarse.
+        && (
+          request.auth.uid != uid
+          || (
+            request.resource.data.role == resource.data.role
+            && request.resource.data.active == resource.data.active
+          )
+        );
+
+      allow delete: if isAdmin() && request.auth.uid != uid;
+    }
+
+    // ------------------------------------------------------------------
+    // Configuración del menú
+    // ------------------------------------------------------------------
+
+    match /settings/{settingId} {
+      allow read: if isActiveUser();
+      allow write: if isAdmin();
+    }
+
+    // Cualquier ruta no declarada queda denegada.
+  }
+}
