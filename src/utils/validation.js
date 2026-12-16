@@ -21,6 +21,26 @@ export function normalizeNotes(notes) {
     .slice(0, APP_CONFIG.orders.maxNotesLength);
 }
 
+export function isValidProductId(value) {
+  return (
+    typeof value === 'string' &&
+    value.trim().length > 0 &&
+    value.length <= APP_CONFIG.orders.maxProductIdLength
+  );
+}
+
+export function isValidProductName(value) {
+  return (
+    typeof value === 'string' &&
+    value.trim().length > 0 &&
+    value.length <= APP_CONFIG.orders.maxProductNameLength
+  );
+}
+
+export function isValidUnitPrice(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
 export function validateQuantity(quantity) {
   return (
     Number.isInteger(quantity) &&
@@ -46,23 +66,35 @@ export function validateCartForOrder({ tableNumber, items }) {
     items.forEach((item, index) => {
       const position = index + 1;
 
-      if (!item || typeof item.productId !== 'string' || !item.productId) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
         errors.push(`La línea ${position} no tiene un producto válido.`);
         return;
       }
 
-      if (typeof item.productName !== 'string' || !item.productName.trim()) {
+      if (!isValidProductId(item.productId)) {
+        errors.push(`La línea ${position} no tiene un producto válido.`);
+        return;
+      }
+
+      if (!isValidProductName(item.productName)) {
         errors.push(`La línea ${position} no tiene nombre de producto.`);
       }
 
-      if (!Number.isFinite(item.unitPrice) || item.unitPrice < 0) {
+      if (!isValidUnitPrice(item.unitPrice)) {
         errors.push(`La línea ${position} tiene un precio inválido.`);
       }
 
       if (!validateQuantity(item.quantity)) {
         errors.push(
-          `La cantidad de "${item.productName ?? 'producto'}" debe ser un entero entre 1 y ${APP_CONFIG.orders.maxQuantityPerItem}.`,
+          `La línea ${position}: la cantidad de "${item.productName ?? 'producto'}" debe ser un entero entre 1 y ${APP_CONFIG.orders.maxQuantityPerItem}.`,
         );
+      }
+
+      if (isValidUnitPrice(item.unitPrice) && validateQuantity(item.quantity)) {
+        const lineSubtotal = calculateLineSubtotal(item.unitPrice, item.quantity);
+        if (!Number.isSafeInteger(lineSubtotal)) {
+          errors.push(`La línea ${position} tiene un precio demasiado alto.`);
+        }
       }
 
       if (item.allowsTemperatureSelection && !isValidTemperature(item.temperature)) {
@@ -73,7 +105,12 @@ export function validateCartForOrder({ tableNumber, items }) {
         errors.push(`"${item.productName ?? 'producto'}" no permite seleccionar temperatura.`);
       }
 
-      if (item.notes != null && String(item.notes).length > APP_CONFIG.orders.maxNotesLength) {
+      if (item.notes != null && typeof item.notes !== 'string') {
+        errors.push(`La observación de "${item.productName ?? 'producto'}" no es válida.`);
+      } else if (
+        typeof item.notes === 'string' &&
+        item.notes.length > APP_CONFIG.orders.maxNotesLength
+      ) {
         errors.push(`La observación de "${item.productName ?? 'producto'}" es demasiado larga.`);
       }
     });
@@ -102,7 +139,7 @@ export function buildOrderPayload({ tableNumber, items, userId }) {
 
   const normalizedItems = items.map((item) => ({
     productId: item.productId,
-    productName: item.productName,
+    productName: item.productName.trim(),
     unitPrice: item.unitPrice,
     quantity: item.quantity,
     subtotal: calculateLineSubtotal(item.unitPrice, item.quantity),
@@ -111,6 +148,12 @@ export function buildOrderPayload({ tableNumber, items, userId }) {
   }));
 
   const subtotal = normalizedItems.reduce((sum, item) => sum + item.subtotal, 0);
+
+  if (!Number.isSafeInteger(subtotal)) {
+    const error = new Error('El total de la comanda es demasiado alto.');
+    error.validationErrors = [error.message];
+    throw error;
+  }
 
   return {
     tableNumber,

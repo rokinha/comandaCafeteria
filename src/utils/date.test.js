@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  currentMonthValue,
   formatElapsed,
   formatOrderNumber,
   getDayRange,
+  getMonthRange,
   todayInputValue,
 } from './date';
 
@@ -31,6 +33,29 @@ describe('todayInputValue', () => {
   it('usa la fecha de Santiago, no la UTC del navegador', () => {
     // 02:00 UTC del 14 de diciembre = 23:00 del 13 en Santiago (UTC-3).
     expect(todayInputValue(new Date('2026-12-14T02:00:00Z'))).toBe('2026-12-13');
+  });
+});
+
+describe('getMonthRange y currentMonthValue', () => {
+  it('calcula el rango completo del mes, incluyendo años bisiestos', () => {
+    expect(getMonthRange('2024-02')).toEqual({
+      startDate: '2024-02-01',
+      endDate: '2024-02-29',
+    });
+    expect(getMonthRange('2026-12')).toEqual({
+      startDate: '2026-12-01',
+      endDate: '2026-12-31',
+    });
+  });
+
+  it('rechaza meses inválidos', () => {
+    expect(() => getMonthRange('2026-13')).toThrow(/Mes inválido/);
+    expect(() => getMonthRange('')).toThrow(/Mes inválido/);
+  });
+
+  it('obtiene el mes actual en la zona de Santiago', () => {
+    expect(currentMonthValue(new Date('2026-12-01T02:00:00Z'))).toBe('2026-11');
+    expect(currentMonthValue(new Date('2026-12-01T04:00:00Z'))).toBe('2026-12');
   });
 });
 

@@ -127,6 +127,37 @@ export function todayInputValue(now = new Date()) {
   }).format(now);
 }
 
+export function currentMonthValue(now = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+  }).format(now);
+}
+
+export function getMonthRange(monthString) {
+  const [year, month] = String(monthString).split('-').map(Number);
+
+  if (
+    !Number.isInteger(year) ||
+    !Number.isInteger(month) ||
+    year < 2000 ||
+    year > 2100 ||
+    month < 1 ||
+    month > 12
+  ) {
+    throw new Error('Mes inválido. Usa el formato AAAA-MM.');
+  }
+
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const monthText = String(month).padStart(2, '0');
+
+  return {
+    startDate: `${year}-${monthText}-01`,
+    endDate: `${year}-${monthText}-${String(lastDay).padStart(2, '0')}`,
+  };
+}
+
 export function getDayRange(dateString) {
   const [year, month, day] = String(dateString).split('-').map(Number);
 

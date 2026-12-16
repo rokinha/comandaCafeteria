@@ -68,8 +68,54 @@ service cloud.firestore {
       return value in ['EMPLEADO', 'ADMIN'];
     }
 
-    function isValidOrderStatus(value) {
-      return value in ['PENDING', 'PREPARING', 'READY', 'DELIVERED'];
+    // Secuencia estricta: sin saltos, sin retrocesos y sin cambios tras DELIVERED.
+    function isNextOrderStatus(currentStatus, nextStatus) {
+      return (
+        (currentStatus == 'PENDING' && nextStatus == 'PREPARING') ||
+        (currentStatus == 'PREPARING' && nextStatus == 'READY') ||
+        (currentStatus == 'READY' && nextStatus == 'DELIVERED')
+      );
+    }
+
+    function counterPath() {
+      return /databases/$(database)/documents/counters/orders;
+    }
+
+    // Firestore Rules no permite iterar listas y admite como máximo 1000
+    // expresiones por evaluación. Para permitir 12 líneas dentro de ese tope,
+    // cada línea valida lo esencial: productId y productName (texto y largo),
+    // unitPrice entero >= 0, quantity entera 1-20 y subtotal == unitPrice * quantity.
+    // La temperatura, las observaciones y el tipo entero exacto de subtotal
+    // se validan en JavaScript (ver docs/SEGURIDAD.md).
+    // Se leen los campos principales: si falta uno de ellos la regla falla.
+    function isValidOrderItem(item) {
+      return item.productId.matches('.{1,128}')
+        && item.productName.matches('.{1,100}')
+        && item.unitPrice is int
+        && item.unitPrice >= 0
+        && item.quantity is int
+        && item.quantity >= 1
+        && item.quantity <= 20
+        && item.subtotal == item.unitPrice * item.quantity;
+    }
+
+    function hasValidOrderItems(items) {
+      // Límite coordinado con APP_CONFIG.orders.maxItemsPerOrder.
+      return items is list
+        && items.size() > 0
+        && items.size() <= 12
+        && isValidOrderItem(items[0])
+        && (items.size() <= 1 || isValidOrderItem(items[1]))
+        && (items.size() <= 2 || isValidOrderItem(items[2]))
+        && (items.size() <= 3 || isValidOrderItem(items[3]))
+        && (items.size() <= 4 || isValidOrderItem(items[4]))
+        && (items.size() <= 5 || isValidOrderItem(items[5]))
+        && (items.size() <= 6 || isValidOrderItem(items[6]))
+        && (items.size() <= 7 || isValidOrderItem(items[7]))
+        && (items.size() <= 8 || isValidOrderItem(items[8]))
+        && (items.size() <= 9 || isValidOrderItem(items[9]))
+        && (items.size() <= 10 || isValidOrderItem(items[10]))
+        && (items.size() <= 11 || isValidOrderItem(items[11]));
     }
 
     // ------------------------------------------------------------------
@@ -107,28 +153,9 @@ service cloud.firestore {
       // EMPLEADO (o ADMIN como respaldo) crea comandas desde /pedidos.
       // El número debe coincidir con el contador escrito en la misma transacción.
       allow create: if canCreateOrders()
-        && request.resource.data.keys().hasAll([
-          'orderNumber',
-          'tableNumber',
-          'items',
-          'subtotal',
-          'total',
-          'status',
-          'createdAt',
-          'updatedAt',
-          'createdBy'
-        ])
-        && request.resource.data.keys().hasOnly([
-          'orderNumber',
-          'tableNumber',
-          'items',
-          'subtotal',
-          'total',
-          'status',
-          'createdAt',
-          'updatedAt',
-          'createdBy'
-        ])
+        // La comanda tiene exactamente 9 campos. Todos se leen más abajo,
+        // por lo que un campo faltante falla y uno extra aumenta el tamaño.
+        && request.resource.data.keys().size() == 9
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.status == 'PENDING'
         && request.resource.data.createdAt == request.time
@@ -138,39 +165,27 @@ service cloud.firestore {
         && request.resource.data.tableNumber is int
         && request.resource.data.tableNumber >= 1
         && request.resource.data.tableNumber <= 8
-        && request.resource.data.items is list
-        && request.resource.data.items.size() > 0
-        && request.resource.data.items.size() <= 40
-        && request.resource.data.items[0].keys().hasAll([
-          'productId',
-          'productName',
-          'unitPrice',
-          'quantity',
-          'subtotal',
-          'temperature',
-          'notes'
-        ])
-        && request.resource.data.items[0].productId is string
-        && request.resource.data.items[0].productName is string
-        && request.resource.data.items[0].unitPrice is int
-        && request.resource.data.items[0].unitPrice >= 0
-        && request.resource.data.items[0].quantity is int
-        && request.resource.data.items[0].quantity >= 1
-        && request.resource.data.items[0].quantity <= 20
-        && request.resource.data.items[0].subtotal is int
-        && request.resource.data.items[0].subtotal >= 0
+        && hasValidOrderItems(request.resource.data.items)
         && request.resource.data.subtotal is int
         && request.resource.data.total is int
         && request.resource.data.subtotal >= 0
+        && request.resource.data.total >= 0
         && request.resource.data.total == request.resource.data.subtotal
-        && getAfter(/databases/$(database)/documents/counters/orders).data.value
-          == request.resource.data.orderNumber;
+        // El correlativo debe incrementarse exactamente en +1 en la misma
+        // transacción para impedir números duplicados.
+        && getAfter(counterPath()).data.value == request.resource.data.orderNumber
+        && request.resource.data.orderNumber == (
+          exists(counterPath())
+            ? get(counterPath()).data.value + 1
+            : 1
+        );
 
       // Solo ADMIN (panel de comandas) cambia estado y updatedAt.
       // Ni los ítems, ni precios, ni totales son editables.
+      // La secuencia es estricta: PENDING -> PREPARING -> READY -> DELIVERED.
       allow update: if isAdmin()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
-        && isValidOrderStatus(request.resource.data.status)
+        && isNextOrderStatus(resource.data.status, request.resource.data.status)
         && request.resource.data.updatedAt == request.time;
 
       allow delete: if false;
@@ -186,10 +201,13 @@ service cloud.firestore {
 
       allow create: if canCreateOrders()
         && request.resource.data.keys().hasOnly(['value'])
+        && request.resource.data.value is int
         && request.resource.data.value == 1;
 
       allow update: if canCreateOrders()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['value'])
+        && request.resource.data.keys().hasOnly(['value'])
+        && request.resource.data.value is int
+        && resource.data.value is int
         && request.resource.data.value == resource.data.value + 1;
 
       allow delete: if false;

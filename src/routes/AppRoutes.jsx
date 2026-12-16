@@ -19,6 +19,9 @@ const HistoryPage = lazy(() =>
 const AdminPage = lazy(() =>
   import('../pages/Admin/AdminPage').then((module) => ({ default: module.AdminPage })),
 );
+const ReportsPage = lazy(() =>
+  import('../pages/Reports/ReportsPage').then((module) => ({ default: module.ReportsPage })),
+);
 
 export function AppRoutes() {
   return (
@@ -62,6 +65,15 @@ export function AppRoutes() {
               element={
                 <RoleRoute roles={[ROLES.ADMIN]}>
                   <AdminPage />
+                </RoleRoute>
+              }
+            />
+
+            <Route
+              path="/reportes"
+              element={
+                <RoleRoute roles={[ROLES.ADMIN]}>
+                  <ReportsPage />
                 </RoleRoute>
               }
             />

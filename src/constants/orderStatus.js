@@ -44,6 +44,10 @@ export function getNextOrderStatus(status) {
   }
 }
 
+export function isValidOrderTransition(currentStatus, nextStatus) {
+  return getNextOrderStatus(currentStatus) === nextStatus;
+}
+
 export const STATUS_ACTIONS = {
   [ORDER_STATUS.PENDING]: { label: 'Comenzar preparación', next: ORDER_STATUS.PREPARING },
   [ORDER_STATUS.PREPARING]: { label: 'Marcar como listo', next: ORDER_STATUS.READY },

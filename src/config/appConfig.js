@@ -20,8 +20,11 @@ export const APP_CONFIG = {
   orders: {
     activeLimit: 60,
     historyPageSize: 20,
-    maxItemsPerOrder: 40,
+    reportPageSize: 200,
+    maxItemsPerOrder: 12,
     maxQuantityPerItem: 20,
+    maxProductIdLength: 128,
+    maxProductNameLength: 100,
     maxNotesLength: 140,
   },
 

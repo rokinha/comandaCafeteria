@@ -29,6 +29,64 @@ function addLine(state, line) {
   return cartReducer(state, { type: 'ADD_ITEM', line });
 }
 
+describe('límite de líneas del carrito', () => {
+  it('cuenta 5 unidades del mismo producto como una sola línea', () => {
+    let state = initialCartState();
+    state = addLine(
+      state,
+      createCartLine({ product: LATTE, quantity: 2, temperature: 'hot', notes: '' }),
+    );
+    state = addLine(
+      state,
+      createCartLine({ product: LATTE, quantity: 3, temperature: 'hot', notes: '' }),
+    );
+
+    expect(state.items).toHaveLength(1);
+    expect(state.items[0].quantity).toBe(5);
+  });
+
+  it('permite 12 líneas distintas y descarta la 13', () => {
+    let state = initialCartState();
+
+    for (let index = 0; index < 12; index += 1) {
+      state = addLine(
+        state,
+        createCartLine({
+          product: {
+            id: `producto-${index}`,
+            name: `Producto ${index}`,
+            price: 1000 + index * 100,
+            allowsTemperatureSelection: false,
+          },
+          quantity: 1,
+          temperature: null,
+          notes: '',
+        }),
+      );
+    }
+
+    expect(state.items).toHaveLength(12);
+
+    const withThirteenth = addLine(
+      state,
+      createCartLine({
+        product: {
+          id: 'producto-12',
+          name: 'Producto 12',
+          price: 2200,
+          allowsTemperatureSelection: false,
+        },
+        quantity: 1,
+        temperature: null,
+        notes: '',
+      }),
+    );
+
+    expect(withThirteenth.items).toHaveLength(12);
+    expect(withThirteenth.items.some((line) => line.productId === 'producto-12')).toBe(false);
+  });
+});
+
 describe('createCartLine', () => {
   it('crea una línea con precio, temperatura y observación normalizada', () => {
     const line = createCartLine({
@@ -230,6 +288,29 @@ describe('persistencia del carrito', () => {
     ]);
 
     expect(sanitized[0].quantity).toBe(20);
+  });
+
+  it('descarta precios no enteros o manipulados del carrito guardado', () => {
+    const sanitized = sanitizeStoredItems([
+      {
+        productId: 'muffin',
+        productName: 'Muffin',
+        unitPrice: 2400.5,
+        quantity: 1,
+        allowsTemperatureSelection: false,
+      },
+      {
+        productId: 'latte',
+        productName: 'Latte',
+        unitPrice: 3200,
+        quantity: 1,
+        allowsTemperatureSelection: true,
+        temperature: 'hot',
+      },
+    ]);
+
+    expect(sanitized).toHaveLength(1);
+    expect(sanitized[0].productId).toBe('latte');
   });
 
   it('incluye la versión del formato', () => {

@@ -133,7 +133,7 @@ Recomendaciones:
 
 - Sin sesión, abrir `/pedidos` debe redirigir a `/login`.
 - Con perfil `EMPLEADO`, `/cocina` y `/ajustes` deben redirigir.
-- Con perfil `ADMIN`, `/cocina`, `/ajustes` y `/historial` están disponibles; `/pedidos` se mantiene como respaldo para tomar comandas.
+- Con perfil `ADMIN`, `/cocina`, `/ajustes`, `/historial`, `/reportes` y `/pedidos` están disponibles; **Nueva comanda** en el menú lateral abre `/pedidos`.
 - Un usuario sin documento en `users` recibe el mensaje “Tu cuenta no tiene un perfil activo”.
 
 ---

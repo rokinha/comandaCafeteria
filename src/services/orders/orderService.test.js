@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { persistOrder } from './orderService';
+import { advanceOrderStatus, persistOrder } from './orderService';
 
 const PAYLOAD = {
   tableNumber: 4,
@@ -22,9 +22,11 @@ const PAYLOAD = {
 
 function createFakeTransaction({ existingOrder = null, counterValue = 0 } = {}) {
   const sets = [];
+  const updates = [];
 
   return {
     sets,
+    updates,
     get: vi.fn((ref) => {
       if (ref.kind === 'order') {
         return Promise.resolve({
@@ -41,6 +43,9 @@ function createFakeTransaction({ existingOrder = null, counterValue = 0 } = {}) 
     }),
     set: vi.fn((ref, data) => {
       sets.push({ ref, data });
+    }),
+    update: vi.fn((ref, data) => {
+      updates.push({ ref, data });
     }),
   };
 }
@@ -99,5 +104,65 @@ describe('persistOrder', () => {
 
     expect(result).toEqual({ orderNumber: 7, duplicate: true });
     expect(transaction.set).not.toHaveBeenCalled();
+  });
+});
+
+describe('advanceOrderStatus', () => {
+  it('permite avanzar al siguiente estado de la secuencia', async () => {
+    const transaction = createFakeTransaction({ existingOrder: { status: 'PENDING' } });
+
+    const result = await advanceOrderStatus(transaction, {
+      orderRef,
+      nextStatus: 'PREPARING',
+    });
+
+    expect(result).toEqual({ previousStatus: 'PENDING', status: 'PREPARING' });
+    expect(transaction.update).toHaveBeenCalledTimes(1);
+    expect(transaction.updates[0].ref).toBe(orderRef);
+    expect(transaction.updates[0].data).toMatchObject({ status: 'PREPARING' });
+  });
+
+  it('rechaza saltos de estado', async () => {
+    const transaction = createFakeTransaction({ existingOrder: { status: 'PENDING' } });
+
+    await expect(
+      advanceOrderStatus(transaction, { orderRef, nextStatus: 'READY' }),
+    ).rejects.toThrow(/Transición de estado inválida/);
+    expect(transaction.update).not.toHaveBeenCalled();
+  });
+
+  it('rechaza retrocesos', async () => {
+    const transaction = createFakeTransaction({ existingOrder: { status: 'READY' } });
+
+    await expect(
+      advanceOrderStatus(transaction, { orderRef, nextStatus: 'PREPARING' }),
+    ).rejects.toThrow(/Transición de estado inválida/);
+    expect(transaction.update).not.toHaveBeenCalled();
+  });
+
+  it('no permite cambios después de DELIVERED', async () => {
+    const transaction = createFakeTransaction({ existingOrder: { status: 'DELIVERED' } });
+
+    await expect(
+      advanceOrderStatus(transaction, { orderRef, nextStatus: 'DELIVERED' }),
+    ).rejects.toThrow(/ya fue entregada/);
+    expect(transaction.update).not.toHaveBeenCalled();
+  });
+
+  it('rechaza una comanda inexistente', async () => {
+    const transaction = createFakeTransaction({ existingOrder: null });
+
+    await expect(
+      advanceOrderStatus(transaction, { orderRef, nextStatus: 'PREPARING' }),
+    ).rejects.toThrow(/ya no existe/);
+  });
+
+  it('rechaza un estado inválido', async () => {
+    const transaction = createFakeTransaction({ existingOrder: { status: 'PENDING' } });
+
+    await expect(
+      advanceOrderStatus(transaction, { orderRef, nextStatus: 'CANCELLED' }),
+    ).rejects.toThrow(/Estado de comanda inválido/);
+    expect(transaction.get).not.toHaveBeenCalled();
   });
 });

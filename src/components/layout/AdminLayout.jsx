@@ -6,10 +6,12 @@ import { ROLE_LABELS } from '../../constants/roles';
 import { useAuth } from '../../hooks/useAuth';
 
 const ADMIN_NAV = [
+  { to: '/pedidos', label: 'Nueva comanda', icon: 'plus' },
   { to: '/cocina', label: 'Comandas', icon: 'orders' },
   { to: '/ajustes#productos', label: 'Productos', icon: 'coffee' },
   { to: '/ajustes#mesas', label: 'Mesas', icon: 'table' },
-  { to: '/historial', label: 'Reportes', icon: 'history' },
+  { to: '/historial', label: 'Historial', icon: 'history' },
+  { to: '/reportes', label: 'Reportes', icon: 'report' },
 ];
 
 function isItemActive(item, location) {

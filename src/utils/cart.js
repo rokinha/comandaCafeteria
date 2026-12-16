@@ -2,7 +2,10 @@ import { APP_CONFIG } from '../config/appConfig';
 import { calculateLineSubtotal } from './currency';
 import { createId } from './id';
 import {
+  isValidProductId,
+  isValidProductName,
   isValidTemperature,
+  isValidUnitPrice,
   normalizeNotes,
   validateQuantity,
 } from './validation';
@@ -10,8 +13,17 @@ import {
 export const CART_STORAGE_VERSION = 1;
 
 export function createCartLine({ product, quantity, temperature, notes }) {
-  if (!product || !product.id || !product.name) {
+  if (
+    !product ||
+    !isValidProductId(product.id) ||
+    !isValidProductName(product.name)
+  ) {
     throw new Error('Producto inválido.');
+  }
+
+  const unitPrice = Number(product.price);
+  if (!isValidUnitPrice(unitPrice)) {
+    throw new Error('Precio de producto inválido.');
   }
 
   if (!validateQuantity(quantity)) {
@@ -30,7 +42,7 @@ export function createCartLine({ product, quantity, temperature, notes }) {
     id: createId(),
     productId: product.id,
     productName: product.name,
-    unitPrice: Number(product.price),
+    unitPrice,
     quantity,
     temperature: allowsTemperature ? temperature : null,
     allowsTemperatureSelection: allowsTemperature,
@@ -140,10 +152,10 @@ export function sanitizeStoredItems(rawItems) {
     .filter(
       (line) =>
         line &&
-        typeof line.productId === 'string' &&
-        typeof line.productName === 'string' &&
-        Number.isFinite(Number(line.unitPrice)) &&
-        Number(line.unitPrice) >= 0,
+        isValidProductId(line.productId) &&
+        isValidProductName(line.productName) &&
+        typeof line.unitPrice === 'number' &&
+        isValidUnitPrice(line.unitPrice),
     )
     .slice(0, APP_CONFIG.orders.maxItemsPerOrder)
     .map((line) => {
@@ -157,14 +169,14 @@ export function sanitizeStoredItems(rawItems) {
         id: typeof line.id === 'string' && line.id ? line.id : createId(),
         productId: line.productId,
         productName: line.productName,
-        unitPrice: Number(line.unitPrice),
+        unitPrice: line.unitPrice,
         quantity,
         temperature:
           allowsTemperatureSelection && isValidTemperature(line.temperature)
             ? line.temperature
             : null,
         allowsTemperatureSelection,
-        notes: normalizeNotes(line.notes),
+        notes: typeof line.notes === 'string' ? normalizeNotes(line.notes) : '',
       };
     })
     .filter(

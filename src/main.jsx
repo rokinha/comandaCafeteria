@@ -5,6 +5,7 @@ import './styles/theme.css';
 import './styles/orders.css';
 import './styles/kitchen.css';
 import './styles/history.css';
+import './styles/reports.css';
 import './styles/auth.css';
 import './styles/admin.css';
 import App from './App';

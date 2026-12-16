@@ -1,0 +1,123 @@
+/* ------------------------------------------------------------------ */
+/* Reportes de ventas                                                  */
+/* ------------------------------------------------------------------ */
+
+.cc-report-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px;
+  margin-bottom: 22px;
+  background: var(--cc-white);
+  border: 1px solid var(--cc-line);
+  border-radius: 18px;
+}
+
+.cc-report-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cc-report-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(180px, 260px));
+  gap: 18px;
+  max-width: 640px;
+}
+
+.cc-report-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.cc-report-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 16px 18px;
+  background: var(--cc-white);
+  border: 1px solid var(--cc-line);
+  border-radius: 16px;
+}
+
+.cc-report-stat span {
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--cc-muted);
+}
+
+.cc-report-stat strong {
+  font-family: var(--cc-font-display);
+  font-size: 25px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.cc-report-stat small {
+  font-size: 10px;
+  color: var(--cc-muted);
+}
+
+.cc-report-section {
+  padding: 20px;
+  background: var(--cc-white);
+  border: 1px solid var(--cc-line);
+  border-radius: 20px;
+  box-shadow: var(--cc-shadow-sm);
+}
+
+.cc-report-section__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 16px;
+}
+
+.cc-report-section__head h2 {
+  font-size: 24px;
+}
+
+.cc-report-section__hint {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--cc-muted);
+}
+
+.cc-report-section .cc-history-table-container {
+  box-shadow: none;
+}
+
+.cc-reports-page .cc-history-skeleton {
+  margin-bottom: 22px;
+}
+
+@media (max-width: 900px) {
+  .cc-report-summary {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .cc-report-fields {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .cc-report-section {
+    padding: 14px;
+    border-radius: 18px;
+  }
+
+  .cc-report-section__head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cc-report-section__head .cc-button {
+    width: 100%;
+  }
+}

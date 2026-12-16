@@ -10,10 +10,14 @@ import {
   serverTimestamp,
   startAfter,
   Timestamp,
-  updateDoc,
   where,
 } from 'firebase/firestore';
-import { ACTIVE_ORDER_STATUSES, isValidOrderStatus } from '../../constants/orderStatus';
+import {
+  ACTIVE_ORDER_STATUSES,
+  ORDER_STATUS,
+  isValidOrderStatus,
+  isValidOrderTransition,
+} from '../../constants/orderStatus';
 import { APP_CONFIG } from '../../config/appConfig';
 import { getDayRange } from '../../utils/date';
 import { buildOrderPayload } from '../../utils/validation';
@@ -104,6 +108,39 @@ export function subscribeActiveOrders(onData, onError) {
   );
 }
 
+/**
+ * Avanza una comanda al siguiente estado dentro de una transacción.
+ * Se exporta para probar la secuencia con una transacción simulada.
+ */
+export async function advanceOrderStatus(transaction, { orderRef, nextStatus }) {
+  if (!isValidOrderStatus(nextStatus)) {
+    throw new Error('Estado de comanda inválido.');
+  }
+
+  const snapshot = await transaction.get(orderRef);
+
+  if (!snapshot.exists()) {
+    throw new Error('La comanda ya no existe.');
+  }
+
+  const currentStatus = snapshot.data().status;
+
+  if (currentStatus === ORDER_STATUS.DELIVERED) {
+    throw new Error('La comanda ya fue entregada y no puede cambiar de estado.');
+  }
+
+  if (!isValidOrderTransition(currentStatus, nextStatus)) {
+    throw new Error('Transición de estado inválida. La comanda debe avanzar al siguiente estado.');
+  }
+
+  transaction.update(orderRef, {
+    status: nextStatus,
+    updatedAt: serverTimestamp(),
+  });
+
+  return { previousStatus: currentStatus, status: nextStatus };
+}
+
 export async function updateOrderStatus(orderId, status) {
   const firestore = requireDb();
 
@@ -111,10 +148,50 @@ export async function updateOrderStatus(orderId, status) {
     throw new Error('Estado de comanda inválido.');
   }
 
-  await updateDoc(doc(firestore, 'orders', orderId), {
-    status,
-    updatedAt: serverTimestamp(),
-  });
+  const orderRef = doc(firestore, 'orders', orderId);
+
+  await runTransaction(firestore, (transaction) =>
+    advanceOrderStatus(transaction, { orderRef, nextStatus: status }),
+  );
+}
+
+/**
+ * Obtiene todas las comandas DELIVERED de un rango inclusivo de fechas
+ * (AAAA-MM-DD en America/Santiago), paginando para cuidar la cuota Spark.
+ */
+export async function fetchDeliveredOrdersForReport({ startDate, endDate }) {
+  const firestore = requireDb();
+  const startRange = getDayRange(startDate);
+  const endRange = getDayRange(endDate);
+
+  if (startRange.start >= endRange.end) {
+    throw new Error('La fecha inicial no puede ser posterior a la fecha final.');
+  }
+
+  const orders = [];
+  let cursor = null;
+
+  do {
+    const constraints = [
+      where('status', '==', ORDER_STATUS.DELIVERED),
+      where('createdAt', '>=', Timestamp.fromDate(startRange.start)),
+      where('createdAt', '<', Timestamp.fromDate(endRange.end)),
+      orderBy('createdAt', 'asc'),
+    ];
+
+    if (cursor) constraints.push(startAfter(cursor));
+    constraints.push(limit(APP_CONFIG.orders.reportPageSize));
+
+    const snapshot = await getDocs(query(collection(firestore, 'orders'), ...constraints));
+    orders.push(...snapshot.docs.map(mapOrder));
+
+    cursor =
+      snapshot.docs.length === APP_CONFIG.orders.reportPageSize
+        ? snapshot.docs[snapshot.docs.length - 1]
+        : null;
+  } while (cursor);
+
+  return orders;
 }
 
 export async function fetchOrderHistory({

@@ -57,18 +57,20 @@ Creación (EMPLEADO/ADMIN):
 - Estado inicial obligatorio `PENDING`.
 - `createdAt` y `updatedAt` deben ser exactamente `request.time` (server timestamp).
 - Mesa entera entre 1 y 8 (confirmado para el salón).
-- Entre 1 y 40 líneas.
-- Primera línea validada en tipos y cantidades (1–20).
-- `total` debe ser igual a `subtotal`.
-- El `orderNumber` debe coincidir con el contador escrito en la misma transacción mediante `getAfter()`.
-- No se permiten campos extra (`hasOnly`).
+- Entre 1 y **12 líneas**. Firestore Rules admite como máximo 1000 expresiones por evaluación; el límite se aplica igual en la app (`maxItemsPerOrder`), las reglas y la interfaz. Cantidades (unidades) y líneas son conceptos distintos: 5 cafés iguales son 1 línea con cantidad 5.
+- **Todas las líneas** (posiciones 0 a 11) se validan con el mismo helper: `productId` de texto no vacío (1–128 caracteres), `productName` de texto no vacío (1–100), `unitPrice` entero ≥ 0, `quantity` entera 1–20, y `subtotal == unitPrice × quantity`. Por el tope de 1000 expresiones, en Rules la validación por línea se concentra en estos campos esenciales; `temperature`, `notes` (texto ≤ 140) y el tipo entero exacto de `subtotal` se validan en JavaScript antes de enviar.
+- `total` debe ser igual a `subtotal`, ambos enteros ≥ 0.
+- El `orderNumber` debe coincidir con el contador después de la transacción (`getAfter()`), y el contador debe haberse incrementado exactamente en +1 en la misma transacción (o creado en 1 si no existía).
+- La comanda debe tener exactamente los 9 campos esperados (se controla el tamaño de claves y se leen todos los campos).
+- Limitaciones técnicas: Rules no puede recorrer listas para sumar. Se valida la aritmética básica de cada línea y la igualdad `total == subtotal`, pero no que `subtotal`/`total` sean la suma de todas las líneas ni que `unitPrice`/`productName` coincidan con el catálogo. Por el límite de 1000 expresiones tampoco se rechazan campos extra dentro de cada línea ni se validan temperatura/observaciones en Rules para cada posición. Ver “Limitaciones conocidas”.
 
 Actualización:
 
 - Solo ADMIN (panel de comandas).
 - Solo pueden cambiar `status` y `updatedAt`.
-- `status` debe ser uno de los cuatro estados válidos.
-- Cualquier intento de cambiar `items`, `unitPrice`, `productName`, `subtotal`, `total`, `createdBy` o `createdAt` es rechazado.
+- Secuencia estricta: `PENDING → PREPARING → READY → DELIVERED`.
+- Se rechazan saltos, retrocesos, auto-transiciones y cualquier cambio cuando el estado actual es `DELIVERED`.
+- Cualquier intento de cambiar `items`, `unitPrice`, `productName`, `subtotal`, `total`, `createdBy`, `createdAt`, `orderNumber` o `tableNumber` es rechazado.
 - No se permite eliminar comandas.
 
 Esto cumple el requisito de conservar precios históricos: una vez creada, la comanda no puede ser reescrita.
@@ -76,10 +78,11 @@ Esto cumple el requisito de conservar precios históricos: una vez creada, la co
 ### `counters/orders`
 
 - Solo EMPLEADO/ADMIN puede leerlo.
-- Se crea únicamente con `{ value: 1 }`.
-- Solo puede incrementarse exactamente en 1 y sin agregar campos.
+- Se crea únicamente con `{ value: 1 }` (entero).
+- Solo puede incrementarse exactamente en 1, sin cambiar tipos ni agregar campos.
 - No se puede borrar.
-- La transacción de creación lee el contador y crea la comanda; reglas y Firestore serializan la numeración.
+- La creación de una comanda exige que el contador se haya incrementado en +1 y que `orderNumber` coincida con el nuevo valor; así se impiden correlativos duplicados.
+- Limitación: Rules no puede comprobar que un incremento del contador corresponda a una comanda nueva (el ID del documento de comanda no está en la ruta del contador). Un usuario autorizado podría avanzar el contador sin crear comanda, generando saltos en la numeración, pero no duplicados.
 
 ### `users`
 
@@ -152,11 +155,12 @@ El script de catálogo usa Firebase Admin con una cuenta de servicio. Esa clave 
 
 ## 6. Limitaciones conocidas
 
-1. **Validación aritmética del total:** Firestore Rules no puede iterar y sumar una lista de ítems. Se valida estructura, primera línea, igualdad `total == subtotal` y autoría. Un EMPLEADO autenticado y malicioso podría enviar totales inconsistentes. Mitigación actual: cuentas controladas por el negocio. Si se requiere integridad contable estricta, mover la creación a una Cloud Function (plan Blaze) o a un endpoint servidor.
-2. **Validación de todas las líneas:** las reglas validan la primera línea y el tamaño máximo. El cliente valida todas antes de enviar. La inmutabilidad posterior reduce el riesgo.
-3. **Sin App Check:** no se configuró atestación de app. Es recomendable activarlo en Firebase (reCAPTCHA v3 para web) antes de crecer, para reducir abuso con la clave web.
-4. **Sin roles personalizados de Firebase Auth:** se usan documentos de Firestore para mantener el plan Spark (sin Cloud Functions). Las reglas consultan el perfil en cada operación.
-5. **Consola de Firebase:** un ADMIN humano con acceso a la consola puede modificar cualquier dato. La protección es organizacional (cuentas limitadas, 2FA en Google).
+1. **Suma de totales no verificable en Rules:** Firestore Rules no permite iterar ni sumar una lista. Se validan todas las líneas (precio entero ≥ 0, cantidad entera 1–20 y `subtotal == unitPrice × quantity`), la igualdad `total == subtotal` y la autoría. Un EMPLEADO autenticado con un cliente manipulado todavía podría: enviar precios distintos al catálogo, elegir un `subtotal`/`total` que no sea la suma de las líneas, o alterar temperatura/observación. Mitigación actual: cuentas controladas por el negocio, validación de cliente y revisión operativa. No se implementaron Cloud Functions ni servidores por la restricción de costo $0 / plan Spark; si se requiere integridad contable estricta, evaluar un backend confiable en una etapa futura.
+2. **Límite de 12 líneas y validación simplificada en Rules:** por el tope de 1000 expresiones de Firestore Rules, se admiten hasta 12 líneas distintas por comanda y la validación por línea en Rules se limita a `productId`, `productName`, `unitPrice`, `quantity` y `subtotal == unitPrice × quantity`. La temperatura, las observaciones, el tipo entero exacto de `subtotal`, los largos de observaciones y la ausencia de campos extra en cada línea siguen validándose en JavaScript en el cliente. El límite está coordinado en `appConfig`, validación de cliente, carrito, reglas, UI y pruebas.
+3. **Contador sin vínculo inverso:** se impide duplicar correlativos al crear comandas y se limita cada incremento a +1, pero las reglas no pueden verificar que un incremento aislado del contador haya creado una comanda. Pueden producirse saltos de numeración, no duplicados.
+4. **Sin App Check:** no se configuró atestación de app. Es recomendable activarlo en Firebase (reCAPTCHA v3 para web) antes de crecer, para reducir abuso con la clave web.
+5. **Sin roles personalizados de Firebase Auth:** se usan documentos de Firestore para mantener el plan Spark (sin Cloud Functions). Las reglas consultan el perfil en cada operación.
+6. **Consola de Firebase:** un ADMIN humano con acceso a la consola puede modificar cualquier dato. La protección es organizacional (cuentas limitadas, 2FA en Google).
 
 ---
 

@@ -91,7 +91,7 @@ No hay filtros: las tres columnas muestran todas las comandas activas agrupadas 
 
 ### Menú lateral
 
-El ADMIN navega entre **Comandas**, **Productos**, **Mesas** y **Reportes**. El perfil y el cierre de sesión están al pie del menú.
+El ADMIN navega entre **Nueva comanda** (abre `/pedidos`), **Comandas**, **Productos**, **Mesas**, **Historial** y **Reportes**. El perfil y el cierre de sesión están al pie del menú.
 
 ### Sonido y notificaciones
 
@@ -118,6 +118,15 @@ Ruta `/historial`.
 - En móvil se muestran tarjetas.
 
 El “total cargado” corresponde solo a las comandas descargadas hasta ese momento, no al total completo del día si aún hay páginas pendientes.
+
+### Reportes de ventas (solo ADMIN)
+
+Ruta `/reportes`.
+
+- Consulta ventas por **día**, **mes** o **período personalizado** (fecha inicial y final).
+- Solo incluye comandas con estado **Entregado** (`DELIVERED`). Pendientes, en preparación y listas no suman.
+- Muestra total vendido, cantidad de comandas entregadas, unidades vendidas y productos ordenados de mayor a menor cantidad.
+- **Descargar CSV** genera el archivo en el navegador (sin servicios externos), con una fila por producto y las columnas: número de comanda, fecha, hora, mesa, producto, cantidad, precio unitario, subtotal y total de la comanda. Usa `;` como separador y BOM UTF-8 para Excel en español de Chile.
 
 ---
 

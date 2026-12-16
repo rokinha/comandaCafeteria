@@ -96,6 +96,11 @@ const ICON_PATHS = {
       <path d="M8 3.5c0 1-1 1.5-1 2.5M12 3.5c0 1-1 1.5-1 2.5" />
     </>
   ),
+  report: (
+    <>
+      <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+    </>
+  ),
 };
 
 export function Icon({ name, size = 20, className = '', strokeWidth = 1.7 }) {
